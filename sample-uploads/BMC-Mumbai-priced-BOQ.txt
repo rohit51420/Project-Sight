@@ -1,0 +1,23 @@
+ProjectSight practice extract | Selected items from a published BMC draft tender
+
+Title: Mumbai engineering office cabin refurbishment
+Authority: Brihanmumbai Municipal Corporation
+Tender reference: 2026_MCGM_1281851
+Submission deadline: 5 March 2026, 16:00 IST (published draft schedule)
+Estimated value: INR 6,76,455.76 excluding GST
+Scope: Refurbish engineering office cabins with new lighting, ceiling work and decorative finishes.
+
+Selected BOQ rows for manual entry in ProjectSight
+Item | Category | Unit | Quantity | Unit rate (INR) | Amount (INR)
+Recessed 36 W LED panels | Electrical | each | 24 | 4759 | 114216
+MDF false ceiling with grid | False Ceiling | m² | 48 | 4130 | 198240
+Replacement ceiling sheets | False Ceiling | m² | 10 | 2006 | 20060
+Subtotal of these three rows: INR 3,32,516 before any ProjectSight allowances.
+
+Financial requirement: Earnest money deposit of INR 6,800.
+Required document: Upload proof of the EMD payment in Packet A.
+Technical eligibility: Review the similar-work experience criteria in section 2.
+Contractual condition: The draft gives 15 days from the letter of acceptance to complete the work.
+
+Source: BMC draft tender, printed pages 4–8 and 47. Rates are historical.
+https://portal.mcgm.gov.in/irj/go/km/docs/documents/Tenders/ETH/ETH_8000105566_050326.pdf
