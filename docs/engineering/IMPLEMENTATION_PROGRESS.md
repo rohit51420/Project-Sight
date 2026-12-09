@@ -17,6 +17,10 @@
 - Baseline security, provenance, licensing and test-quality reconciliation.
 - PS-01 MySQL test cleanup corrected with unconditional repository/pool `try/finally` closure.
 - Final print-media layout verification completed with a synthetic Playwright screenshot.
+- PS-02 secure configuration, server-side sessions, CSRF/Origin, password reset, document worker and security tests implemented.
+- Final JSON suite passed after clean install: 11 passed, 6 MySQL tests skipped.
+- Final PS-02 MySQL suite passed: 17 passed, 0 failed.
+- PS-02 disposable container and volume cleaned; port 3307 available.
 
 ## Preserved existing work
 
@@ -30,3 +34,33 @@
 
 - Independent legal/commercial licensing review.
 - Production environment disposition for JSON fallback, demo access and reset webhook HTTPS.
+
+## Final PS-02 Verification Update — 2026-12-09
+
+This update supersedes earlier test counts and readiness statements.
+
+- JavaScript syntax validation: PASS.
+- Final JSON suite: 43 tests, 37 passed, 6 MySQL-specific skips, 0 failures.
+- Final targeted MySQL regression: 12 passed, 0 failures.
+- Document security: 13 passed, including corrupted directory checksum rejection.
+- Earlier full MySQL-enabled suite: 42 passed before the final corrections.
+- Production build: PASS.
+- Git working-tree diff check: PASS.
+- Earlier dependency audit: zero reported vulnerabilities.
+- Manual browser verification: 13 checks reported passed by the operator.
+
+### Outstanding limitations
+
+- Direct parser retry and timeout recovery regression coverage remains incomplete.
+- Interrupted-upload resource lifecycle requires further verification and hardening.
+- Document parser process isolation is not an operating-system security sandbox.
+- Distributed rate limiting, production database TLS, migration governance,
+  commercial licensing and external password-reset delivery remain unresolved.
+- Manual browser verification is not independent automated acceptance evidence.
+
+### Milestone disposition
+
+Candidate for restricted independent PS-02 acceptance only.
+Authorized scope remains local synthetic-data operation.
+Public deployment, real customer data and commercial operation are not authorized.
+PS-03 is the next milestone after independent acceptance.

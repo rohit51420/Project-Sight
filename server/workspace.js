@@ -1,8 +1,9 @@
 import {Router} from 'express';
+import rateLimit from 'express-rate-limit';
 import {create,update,parents} from './repository.js';
 import {schemas,fail} from './validation.js';
 import {aiService} from './aiService.js';
-import {upload,document,metadata,extract} from './documents.js';
+import {upload,document,metadata,extract,limitUploads} from './documents.js';
 import {active,days,defaultRates,totals,priorities} from '../shared/domain.js';
 
 const find=(rows,id)=>rows.find(row=>row.id===id)??fail(404,'Record not found.');
@@ -62,6 +63,8 @@ async function overview(db,user){
 }
 export function workspace(repo){
  const router=Router();
+ const uploadLimit=rateLimit({windowMs:15*60*1000,limit:30,standardHeaders:true,legacyHeaders:false,message:{success:false,message:'Too many upload attempts. Try again later.',errors:[]}});
+ const extractionLimit=rateLimit({windowMs:15*60*1000,limit:20,standardHeaders:true,legacyHeaders:false,message:{success:false,message:'Too many extraction attempts. Try again later.',errors:[]}});
  const handler=(write,fn,status=200)=>async(req,res)=>{
   const data=await repo[write?'write':'read'](db=>fn(db,req,req.user.id));
   res.status(status).json({success:true,data});
@@ -154,10 +157,10 @@ export function workspace(repo){
   }
   return null;
  }));
- router.post('/tenders/:id/documents',async(req,res,next)=>{
+ router.post('/tenders/:id/documents',uploadLimit,async(req,res,next)=>{
   await repo.read(db=>owned(db,'tenders',req.params.id,req.user.id));
   next();
- },upload.single('file'),handler(true,async(db,req,user)=>{
+ },limitUploads,upload.single('file'),handler(true,async(db,req,user)=>{
   const row=await owned(db,'tenders',req.params.id,user);
   if((await list(db,'tender_documents',row.id)).length>=20)fail(409,'This tender already holds 20 documents.');
   const doc=await add(db,'tender_documents',document(req.file),row.id,user);
@@ -170,23 +173,106 @@ export function workspace(repo){
   });
   res.attachment(doc.name).type(doc.type).send(Buffer.from(doc.content,'base64'));
  });
- router.post('/tenders/:id/documents/:doc/analyze',async(req,res)=>{
-  const user=req.user.id;
-  const doc=await repo.write(async db=>{
-   const row=await owned(db,'tenders',req.params.id,user),doc=find(await list(db,'tender_documents',row.id),req.params.doc);
-   if(doc.status==='Processing'&&Date.now()-Date.parse(doc.updatedAt)<300000)fail(409,'Analysis is already in progress.');
-   return db.put('tender_documents',update(doc,{status:'Processing',error:null},user));
-  });
-  let data;
-  try{data={status:'Analyzed',analysis:aiService.analyzeTenderDocument(await extract(doc))};}
-  catch(error){data={status:'Failed',analysis:null,error:error.status===422?error.message:'The file could not be parsed.'};}
-  const saved=await repo.write(async db=>{
-   const current=find(await list(db,'tender_documents',doc.parentId),doc.id);
-   if(current.updatedAt!==doc.updatedAt)fail(409,'A newer analysis is available.');
-   const row=await db.put('tender_documents',update(current,data,user));
-   await log(db,doc.parentId,user,'Document analysis '+(data.status==='Analyzed'?'completed':'failed')+' · '+doc.name);return row;
-  });
-  res.json({success:true,data:metadata(saved)});
+ router.post('/tenders/:id/documents/:doc/analyze',extractionLimit,async(req,res)=>{
+ const user=req.user.id;
+
+ const {previous,doc}=await repo.write(async db=>{
+  const row=await owned(db,'tenders',req.params.id,user);
+
+  const previous=find(
+   await list(db,'tender_documents',row.id),
+   req.params.doc
+  );
+
+  if(
+   previous.status==='Processing'&&
+   Date.now()-Date.parse(previous.updatedAt)<300000
+  ){
+   fail(409,'Analysis is already in progress.');
+  }
+
+  const doc=await db.put(
+   'tender_documents',
+   update(previous,{status:'Processing',error:null},user)
+  );
+
+  return {previous,doc};
  });
+
+ let data;
+
+ try{
+  data={
+   status:'Analyzed',
+   analysis:aiService.analyzeTenderDocument(await extract(doc)),
+   error:null
+  };
+ }catch(error){
+  if([503,504].includes(error.status)){
+   await repo.write(async db=>{
+    const current=find(
+     await list(db,'tender_documents',doc.parentId),
+     doc.id
+    );
+
+    if(current.updatedAt!==doc.updatedAt){
+     fail(409,'A newer analysis is available.');
+    }
+
+    await db.put(
+     'tender_documents',
+     update(current,{
+      status:previous.status==='Processing'
+       ?(previous.analysis?'Analyzed':'Uploaded')
+       :previous.status,
+      analysis:previous.analysis??null,
+      error:previous.error??null
+     },user)
+    );
+   });
+
+   return res.status(error.status).json({
+    success:false,
+    message:'Document processing temporarily unavailable. Please retry.',
+    errors:[]
+   });
+  }
+
+  data={
+   status:'Failed',
+   analysis:null,
+   error:'The file could not be parsed.'
+  };
+ }
+
+ const saved=await repo.write(async db=>{
+  const current=find(
+   await list(db,'tender_documents',doc.parentId),
+   doc.id
+  );
+
+  if(current.updatedAt!==doc.updatedAt){
+   fail(409,'A newer analysis is available.');
+  }
+
+  const row=await db.put(
+   'tender_documents',
+   update(current,data,user)
+  );
+
+  await log(
+   db,
+   doc.parentId,
+   user,
+   'Document analysis '+(
+    data.status==='Analyzed'?'completed':'failed'
+   )+' · '+doc.name
+  );
+
+  return row;
+ });
+
+ res.json({success:true,data:metadata(saved)});
+});
  return router;
 }

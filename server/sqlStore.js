@@ -110,6 +110,10 @@ const entities = {
  "password_resets": [
   "digest",
   "expires"
+ ],
+ "sessions": [
+  "expires",
+  "revokedAt"
  ]
 };
 const parentColumns = {
@@ -125,7 +129,8 @@ const parentColumns = {
  "project_milestones": "project_id",
  "notifications": "user_id",
  "activity": "tender_id",
- "password_resets": "user_id"
+ "password_resets": "user_id",
+ "sessions": "user_id"
 };
 const dates=new Set(['openingDate','expiry']);
 const structured=new Set(['rates','decision','analysis','risks']);

@@ -52,6 +52,16 @@ No confirmed exploitable high-severity source defect was identified from the ins
 - Helmet and API CORS/origin checks are enabled.
 - Zod validates API fields and file limits are enforced.
 
+## PS-02 disposition
+
+- Production JSON fallback: REMEDIATED for startup configuration with tests.
+- Demo production configuration: REMEDIATED for explicit production rejection.
+- Stateless logout replay: REMEDIATED with server-side sessions and reset invalidation.
+- Reset webhook HTTPS/destination validation: MITIGATED in configuration and redirect policy; real external delivery remains outside the synthetic test scope.
+- Document parser resource risk: MITIGATED with bounded 8 MB upload, 100,000-character extraction limit and child-process ten-second timeout.
+- Global write lock: DEFERRED to PS-03.
+- Full-table/dashboard fan-out: DEFERRED to PS-03.
+
 ## Security reconciliation
 
 ### PS01-SEC-001 — Production JSON fallback

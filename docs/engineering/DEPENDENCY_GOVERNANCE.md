@@ -19,6 +19,7 @@ React Router 7 and Zod 4 are present in both `package.json` and `package-lock.js
 - Existing clean installation used `npm.cmd ci --ignore-scripts`.
 - No lifecycle script approval was added.
 - No additional dependencies were installed during PS-01.
+- No additional dependencies were installed during PS-02.
 
 ## Security audit
 

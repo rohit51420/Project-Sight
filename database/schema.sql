@@ -232,3 +232,16 @@ CREATE TABLE IF NOT EXISTS password_resets (
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,
   UNIQUE (digest)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id CHAR(36) PRIMARY KEY,
+  user_id CHAR(36) NOT NULL,
+  `expires` BIGINT NOT NULL,
+  `revoked_at` DATETIME(3),
+  created_at DATETIME(3) NOT NULL,
+  updated_at DATETIME(3) NOT NULL,
+  created_by CHAR(36),
+  updated_by CHAR(36),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX (user_id,expires)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

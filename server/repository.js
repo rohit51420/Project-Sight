@@ -3,7 +3,7 @@ import {dirname} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import mysql from 'mysql2/promise';
 import {sqlStore} from './sqlStore.js';
-export const parents={tenders:'users',tender_documents:'tenders',boq_items:'tenders',compliance_requirements:'tenders',risk_assessments:'tenders',quotations:'tenders',quotation_items:'quotations',projects:'tenders',project_tasks:'projects',project_milestones:'projects',notifications:'users',activity:'tenders',password_resets:'users'};
+export const parents={tenders:'users',tender_documents:'tenders',boq_items:'tenders',compliance_requirements:'tenders',risk_assessments:'tenders',quotations:'tenders',quotation_items:'quotations',projects:'tenders',project_tasks:'projects',project_milestones:'projects',notifications:'users',activity:'tenders',password_resets:'users',sessions:'users'};
 export const create=(body,parentId,actor)=>({...body,id:randomUUID(),parentId,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),createdBy:actor,updatedBy:actor});
 export const update=(row,body,actor)=>({...row,...body,updatedAt:new Date().toISOString(),updatedBy:actor});
 function table(name){
@@ -26,7 +26,7 @@ export async function repository(url,file='.data/store.json'){
     await db.commit();return result;
    }catch(error){await db.rollback();throw error;}finally{db.release();}
   }
-  return {read:fn=>run(fn,false),write:fn=>run(fn,true),close:()=>pool.end()};
+  return {read:fn=>run(fn,false),write:fn=>run(fn,true),ready:async()=>{await pool.query('SELECT 1')},close:()=>pool.end()};
  }
  await mkdir(dirname(file),{recursive:true});
  let state;
@@ -48,6 +48,7 @@ export async function repository(url,file='.data/store.json'){
    });
    queue=next.catch(()=>{});return next;
   },
+  ready:async()=>true,
   close:async()=>{}
  };
 }

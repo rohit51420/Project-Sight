@@ -34,5 +34,4 @@ All business resources are partitioned by the authenticated user through parent 
 The JSON adapter is intended for single-process development and is not a MySQL compatibility test.
 
 ## Production configuration caveat
-
-Production startup validates JWT secret length but does not currently require `DATABASE_URL`. An absent database URL activates the JSON adapter. Deployment configuration must therefore prevent fallback; this is an unresolved deployment-hardening risk, not a confirmed unauthorized-access defect.
+Production startup now requires `DATABASE_URL`, a valid strong JWT secret and HTTPS trusted origin. JSON storage is restricted to explicit local-development/test profiles. Demo accounts are disabled in production.

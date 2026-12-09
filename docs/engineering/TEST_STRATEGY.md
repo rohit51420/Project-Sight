@@ -45,29 +45,27 @@ No browser runtime exceptions were reported by the runtime-error collector. Expe
 
 The React Router regression test now imports route patterns from [shared/routes.js](../../shared/routes.js), which is also consumed by [src/App.jsx](../../src/App.jsx). It exercises public/protected route patterns, nested root matching, dynamic parameters, optional tender tabs, query navigation, direct memory navigation, back/forward and invalid routes. It does not execute `Guard` or assert rendered authentication state; authentication guards are verified through the real browser.
 
+## PS-02 security tests
+
+- `security.config.test.js` verifies fail-closed production database/JWT/demo/origin/webhook configuration.
+- `security.auth.test.js` verifies logout replay rejection, password-reset session invalidation, missing CSRF rejection, attacker-Origin rejection and password byte boundaries.
+- Existing workspace tests verify cross-account access and invalid upload handling.
+- The child document worker is exercised by existing upload/analyze tests.
+
 ## MySQL verification
 
-Verified against one authorized disposable Docker environment:
+Two disposable historical/final environments were used across the milestones:
 
-- Official image: `mysql@sha256:62fb722c78b24245ddff1796a0fcee4a49cc5b87e0aaaf20c92d1da9e0a2497b`
-- Resolved server version: MySQL `8.0.46`
-- Container: `projectsight-ps01-mysql`
-- Database: `projectsight_ps01_test`
-- Dedicated test user: `projectsight_ps01`
-- Binding: `127.0.0.1:3307`
-- Resource limits: `1` CPU and `1073741824` bytes (`1 GB`) memory
-- Storage: dedicated named volume `projectsight-ps01-mysql-data`
+- PS-01: `projectsight-ps01-mysql`, database `projectsight_ps01_test`, 11 passing complete-suite tests and 5 focused MySQL tests.
+- PS-02: `projectsight-ps02-mysql`, database `projectsight_ps02_test`, official image `mysql@sha256:62fb722c78b24245ddff1796a0fcee4a49cc5b87e0aaaf20c92d1da9e0a2497b`, MySQL `8.0.46`, loopback `127.0.0.1:3307`, 1 CPU and 1 GB memory.
 
-Results:
+Final PS-02 results:
 
-- Complete suite with `TEST_DATABASE_URL`: 11 tests passed, 0 failed.
-- Focused MySQL file: 5 tests passed, 0 failed.
-- JSON suite with `TEST_DATABASE_URL` unset: 6 passed, 5 MySQL tests skipped, 0 failed.
-- Existing authentication/workflow tests also ran through the MySQL adapter in the complete MySQL run.
+- JSON suite with `TEST_DATABASE_URL` unset: 11 passed, 6 MySQL tests skipped, 0 failed.
+- Complete MySQL suite: 17 passed, 0 failed.
+- Coverage includes schema initialization and PS-01 upgrade, close/reopen, auth/session persistence, tender/project persistence, constraints, rollback, documents, decimal/date/JSON round trips and adapter parity.
 
-Database-specific coverage includes connectivity, repeated schema initialization, close/reopen persistence, tender/project persistence, document persistence, unique email/tender-reference constraints, tender foreign-key restrictions, transaction rollback and financial/date/JSON round trips. JSON/MySQL parity passed for the tested fields.
-
-All temporary credentials, the named container and the named volume were removed after verification. The existing `MySQL80` service was not stopped or modified.
+All PS-01 and PS-02 temporary credentials, containers and named volumes were removed. The existing `MySQL80` service was not stopped or modified.
 
 ## Regression-test quality
 

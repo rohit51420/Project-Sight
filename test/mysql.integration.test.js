@@ -6,8 +6,11 @@ import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import mysql from 'mysql2/promise';
 import {create,repository} from '../server/repository.js';
+import {safeTestDatabaseUrl} from './mysqlSafety.js';
 
-const databaseUrl=process.env.TEST_DATABASE_URL??'';
+const databaseUrl=safeTestDatabaseUrl(
+ process.env.TEST_DATABASE_URL??''
+);
 const mysqlTest={skip:!databaseUrl?'Set TEST_DATABASE_URL to run MySQL integration tests':false};
 
 test('MySQL connectivity, schema initialization and repeated initialization',mysqlTest,async()=>{
@@ -17,7 +20,7 @@ test('MySQL connectivity, schema initialization and repeated initialization',mys
   const [[versionRow]]=await pool.query('SELECT VERSION() AS version');
   assert.match(versionRow.version,/^8\.0\./);
   const [[databaseRow]]=await pool.query('SELECT DATABASE() AS database_name');
-  assert.equal(databaseRow.database_name,'projectsight_ps01_test');
+  assert.match(databaseRow.database_name,/^projectsight_ps(01|02)_test$/);
 
   first=await repository(databaseUrl);
   second=await repository(databaseUrl);
@@ -25,6 +28,45 @@ test('MySQL connectivity, schema initialization and repeated initialization',mys
   await pool.end();
   await first?.close();
   await second?.close();
+ }
+});
+
+test('MySQL PS-01 upgrade preserves synthetic rows and restores sessions schema',mysqlTest,async()=>{
+ const pool=mysql.createPool({uri:databaseUrl,dateStrings:true,decimalNumbers:true,timezone:'Z'});
+ const now=new Date().toISOString().slice(0,23).replace('T',' ');
+ const userId=randomUUID(),email='upgrade-'+randomUUID()+'@example.test';
+ let repo;
+ try{
+  const [[identity]]=await pool.query(
+ 'SELECT DATABASE() AS database_name, VERSION() AS version'
+);
+
+assert.equal(
+ identity.database_name,
+ 'projectsight_ps02_test'
+);
+
+assert.match(identity.version,/^8\.0\./);
+
+assert.equal(
+ process.env.PS02_ALLOW_SCHEMA_RESET,
+ '1',
+ 'Disposable schema reset requires explicit authorization.'
+);
+
+await pool.execute('DROP TABLE IF EXISTS sessions');
+  await pool.execute(
+   'INSERT INTO users (id,name,email,organization,alerts,demo,hash,version,created_at,updated_at,created_by,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
+   [userId,'Upgrade User',email,'Synthetic',1,0,'hash',0,now,now,null,null]
+  );
+  repo=await repository(databaseUrl);
+  const [tables]=await pool.query("SELECT COUNT(*) AS count FROM information_schema.tables WHERE table_schema=DATABASE() AND table_name='sessions'");
+  assert.equal(tables[0].count,1);
+  const [users]=await pool.query('SELECT id,email FROM users WHERE id=?',[userId]);
+  assert.equal(users[0].email,email);
+ }finally{
+  await repo?.close();
+  await pool.end();
  }
 });
 
@@ -40,6 +82,7 @@ test('MySQL close and reopen preserves authentication, tender and project record
    alerts:true,demo:false,hash:'synthetic-hash',version:0
   },undefined,userId));
   persistedUserId=user.id;
+   await db.put('sessions',create({expires:Date.now()+28800000,revokedAt:null},persistedUserId,persistedUserId));
  });
  const user=await first.read(async db=>(await db.list('users')).find(row=>row.id===persistedUserId));
  await first.close();first=null;
@@ -47,6 +90,8 @@ test('MySQL close and reopen preserves authentication, tender and project record
  reopened=await repository(databaseUrl);
  const persistedUser=await reopened.read(async db=>(await db.list('users')).find(row=>row.id===persistedUserId));
  assert.equal(persistedUser.email,user.email);
+ const persistedSession=await reopened.read(async db=>(await db.list('sessions',persistedUserId))[0]);
+ assert.ok(persistedSession.expires>Date.now());
 
  let tenderId;
  await reopened.write(async db=>{
