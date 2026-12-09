@@ -42,6 +42,7 @@ test('authentication, validation, tender lifecycle and ownership isolation',asyn
  await first('POST','/auth/login',{email:address,password:'wrong'},401);
  await first('POST','/auth/login',{email:address,password:pass});
  await first('POST','/tenders',{title:'Incomplete'},400);
+ await first('POST','/tenders',{title:'Invalid enum',reference:'BAD-001',authority:'Test authority',location:'Test location',value:-1,deadline:'2026-02-30',type:'Unknown',status:'Unknown'},400);
  const payload={title:'Fixture replacement',reference:'TEST-'+randomUUID(),authority:'Example Campus',location:'New Delhi',value:275000,deadline:relativeDay(5),openingDate:relativeDay(7),type:'Private',status:'Draft'};
  const tender=await first('POST','/tenders',payload,201);
  const url='/tenders/'+tender.id;

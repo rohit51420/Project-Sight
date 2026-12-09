@@ -8,6 +8,7 @@ import Dashboard from './pages/Dashboard.jsx';
 import {TenderList,TenderForm} from './pages/Tenders.jsx';
 import TenderDetail from './pages/TenderDetail.jsx';
 import {Projects,ProjectDetail,Notifications} from './pages/Projects.jsx';
+import {authModes,protectedRoutes} from '../shared/routes.js';
 
 export function Brand(){return <div className="brand"><span><Building2 size={22}/></span><div>Project<span>Sight</span><small>CONTRACTOR WORKSPACE</small></div></div>;}
 const main=[['/','Overview',LayoutDashboard],['/tenders','Tenders',FileText],['/projects','Projects',FolderKanban],['/notifications','Notifications',Bell]];
@@ -39,15 +40,15 @@ function Guard(){
 }
 export default function App(){
  return <Routes>
-  {['login','register','forgot','reset'].map(mode=><Route key={mode} path={'/'+mode} element={<Auth mode={mode}/>}/>)}
+  {authModes.map(mode=><Route key={mode} path={'/'+mode} element={<Auth mode={mode}/>}/>)}
   <Route element={<Guard/>}>
-   <Route index element={<Dashboard/>}/><Route path="tenders" element={<TenderList/>}/>
-   <Route path="tenders/new" element={<TenderForm/>}/><Route path="tenders/:id/edit" element={<TenderForm/>}/>
-   <Route path="tenders/:id/:tab?" element={<TenderDetail/>}/>
-   <Route path="projects" element={<Projects/>}/><Route path="projects/:id" element={<ProjectDetail/>}/>
-   <Route path="notifications" element={<Notifications/>}/>
-   <Route path="profile" element={<Account/>}/><Route path="settings" element={<Account settings/>}/>
-   <Route path="*" element={<div className="empty"><strong>Page not found</strong><Button to="/">Back to overview</Button></div>}/>
+   <Route index element={<Dashboard/>}/><Route path={protectedRoutes.tenders} element={<TenderList/>}/>
+   <Route path={protectedRoutes.newTender} element={<TenderForm/>}/><Route path={protectedRoutes.editTender} element={<TenderForm/>}/>
+   <Route path={protectedRoutes.tenderDetail} element={<TenderDetail/>}/>
+   <Route path={protectedRoutes.projects} element={<Projects/>}/><Route path={protectedRoutes.projectDetail} element={<ProjectDetail/>}/>
+   <Route path={protectedRoutes.notifications} element={<Notifications/>}/>
+   <Route path={protectedRoutes.profile} element={<Account/>}/><Route path={protectedRoutes.settings} element={<Account settings/>}/>
+   <Route path={protectedRoutes.notFound} element={<div className="empty"><strong>Page not found</strong><Button to="/">Back to overview</Button></div>}/>
   </Route>
  </Routes>;
 }
