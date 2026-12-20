@@ -1,3 +1,13 @@
+-- Consolidated reference schema for ProjectSight (synchronized with database/migrations/)
+-- Runtime initialization and upgrades execute versioned migrations via server/migrations.js.
+
+CREATE TABLE IF NOT EXISTS schema_migrations (
+  version VARCHAR(64) PRIMARY KEY,
+  `name` VARCHAR(250) NOT NULL,
+  `checksum` CHAR(64) NOT NULL,
+  applied_at DATETIME(3) NOT NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS workspace_lock (id INT PRIMARY KEY);
 INSERT IGNORE INTO workspace_lock VALUES (1);
 
@@ -42,7 +52,12 @@ CREATE TABLE IF NOT EXISTS tenders (
   updated_by CHAR(36),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,
   UNIQUE (user_id,reference),
-  INDEX (user_id,status,deadline)
+  INDEX (user_id,status,deadline),
+  INDEX idx_tenders_user_created (user_id,created_at),
+  INDEX idx_tenders_user_value (user_id,value),
+  INDEX idx_tenders_user_location (user_id,location),
+  CONSTRAINT chk_tenders_value CHECK (`value` >= 0),
+  CONSTRAINT chk_tenders_dates CHECK (`opening_date` IS NULL OR `opening_date` >= `deadline`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS tender_documents (
@@ -53,6 +68,7 @@ CREATE TABLE IF NOT EXISTS tender_documents (
   `extension` VARCHAR(250) NOT NULL,
   `size` INT NOT NULL,
   `status` VARCHAR(250) NOT NULL,
+  `content_sha256` CHAR(64) NULL,
   `content` LONGTEXT NOT NULL,
   `analysis` JSON,
   `error` TEXT,
@@ -60,7 +76,11 @@ CREATE TABLE IF NOT EXISTS tender_documents (
   updated_at DATETIME(3) NOT NULL,
   created_by CHAR(36),
   updated_by CHAR(36),
-  FOREIGN KEY (tender_id) REFERENCES tenders(id) ON DELETE RESTRICT
+  FOREIGN KEY (tender_id) REFERENCES tenders(id) ON DELETE RESTRICT,
+  INDEX idx_docs_tender_status (tender_id,status),
+  INDEX idx_docs_tender_created (tender_id,created_at),
+  INDEX idx_docs_status_updated (status,updated_at),
+  CONSTRAINT chk_docs_size CHECK (`size` > 0 AND `size` <= 8388608)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS boq_items (
@@ -77,6 +97,7 @@ CREATE TABLE IF NOT EXISTS boq_items (
   created_by CHAR(36),
   updated_by CHAR(36),
   FOREIGN KEY (tender_id) REFERENCES tenders(id) ON DELETE RESTRICT,
+  INDEX idx_boq_tender_cat (tender_id,category),
   CHECK (quantity > 0 AND rate >= 0)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
@@ -95,7 +116,9 @@ CREATE TABLE IF NOT EXISTS compliance_requirements (
   updated_at DATETIME(3) NOT NULL,
   created_by CHAR(36),
   updated_by CHAR(36),
-  FOREIGN KEY (tender_id) REFERENCES tenders(id) ON DELETE RESTRICT
+  FOREIGN KEY (tender_id) REFERENCES tenders(id) ON DELETE RESTRICT,
+  INDEX idx_compliance_tender_status (tender_id,status),
+  INDEX idx_compliance_tender_expiry (tender_id,expiry)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS risk_assessments (
@@ -163,7 +186,10 @@ CREATE TABLE IF NOT EXISTS projects (
   updated_by CHAR(36),
   FOREIGN KEY (tender_id) REFERENCES tenders(id) ON DELETE RESTRICT,
   UNIQUE (tender_id),
-  CHECK (progress BETWEEN 0 AND 100)
+  INDEX idx_projects_status_end (status,end),
+  CHECK (progress BETWEEN 0 AND 100),
+  CONSTRAINT chk_projects_amounts CHECK (`budget` >= 0 AND `estimated` >= 0 AND `actual` >= 0),
+  CONSTRAINT chk_projects_dates CHECK (`end` >= `start`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS project_tasks (
@@ -179,7 +205,9 @@ CREATE TABLE IF NOT EXISTS project_tasks (
   updated_at DATETIME(3) NOT NULL,
   created_by CHAR(36),
   updated_by CHAR(36),
-  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE RESTRICT
+  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE RESTRICT,
+  INDEX idx_tasks_proj_status_due (project_id,status,due),
+  CONSTRAINT chk_tasks_dates CHECK (`due` >= `start`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS project_milestones (
@@ -192,7 +220,8 @@ CREATE TABLE IF NOT EXISTS project_milestones (
   updated_at DATETIME(3) NOT NULL,
   created_by CHAR(36),
   updated_by CHAR(36),
-  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE RESTRICT
+  FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE RESTRICT,
+  INDEX idx_milestones_proj_status_due (project_id,status,due)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS notifications (
@@ -217,7 +246,8 @@ CREATE TABLE IF NOT EXISTS activity (
   updated_at DATETIME(3) NOT NULL,
   created_by CHAR(36),
   updated_by CHAR(36),
-  FOREIGN KEY (tender_id) REFERENCES tenders(id) ON DELETE RESTRICT
+  FOREIGN KEY (tender_id) REFERENCES tenders(id) ON DELETE RESTRICT,
+  INDEX idx_activity_tender_created (tender_id,created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
 CREATE TABLE IF NOT EXISTS password_resets (
@@ -230,5 +260,20 @@ CREATE TABLE IF NOT EXISTS password_resets (
   created_by CHAR(36),
   updated_by CHAR(36),
   FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE RESTRICT,
-  UNIQUE (digest)
+  UNIQUE (digest),
+  INDEX idx_resets_expires (expires)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS sessions (
+  id CHAR(36) PRIMARY KEY,
+  user_id CHAR(36) NOT NULL,
+  `expires` BIGINT NOT NULL,
+  `revoked_at` DATETIME(3),
+  created_at DATETIME(3) NOT NULL,
+  updated_at DATETIME(3) NOT NULL,
+  created_by CHAR(36),
+  updated_by CHAR(36),
+  FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
+  INDEX (user_id,expires),
+  INDEX idx_sessions_user_active (user_id,revoked_at,expires)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

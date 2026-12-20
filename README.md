@@ -49,6 +49,8 @@ The built app is served by Express at [http://127.0.0.1:4000](http://127.0.0.1:4
 
 For deployment behind HTTPS, set `NODE_ENV=production`, a stable `JWT_SECRET`, the deployed `CLIENT_ORIGIN`, and `DATABASE_URL`. Set `HOST=0.0.0.0` if your hosting environment requires it. The production setting uses a Secure session cookie. Demo access is disabled by default in production.
 
+Production startup fails when `DATABASE_URL` is missing, `JWT_SECRET` is weak or placeholder, `CLIENT_ORIGIN` is not HTTP(S), or demo access is explicitly enabled. JSON storage is for local-development and tests only. `RESET_MAIL_WEBHOOK` must be HTTPS in production and must not contain credentials.
+
 Password recovery in development exposes the generated reset link in the recovery page. Production email delivery requires `RESET_MAIL_WEBHOOK`, an HTTPS endpoint accepting `{ email, resetUrl }` and returning 2xx. Set `RESET_MAIL_TOKEN` for optional Bearer authentication. Reset tokens expire after 30 minutes and successful resets invalidate previous sessions.
 
 The deterministic analysis provider lives in [server/aiService.js](server/aiService.js). Risk and bid recommendations are advisory.
