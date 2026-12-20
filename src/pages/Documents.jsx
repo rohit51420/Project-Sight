@@ -252,11 +252,11 @@ export default function Documents({ data, url, reload }) {
                 />
               </label>
               <div>
-                <Button type="submit" disabled={qaAction.loading || question.trim().length < 2}>
+                <Button type="submit" disabled={qaAction.busy || question.trim().length < 2}>
                   {qaAction.loading ? 'Searching...' : 'Ask'}
                 </Button>
               </div>
-              <Feedback error={qaAction.error} />
+              <Feedback action="{qaAction}"/>
               {qaResult && (
                 <div className="callout">
                   <strong>{qaResult.answer || 'No direct answer found in analyzed documents.'}</strong>
@@ -315,12 +315,12 @@ export default function Documents({ data, url, reload }) {
                 <div>
                   <Button
                     type="submit"
-                    disabled={compareAction.loading || !baseDocId || !targetDocId || baseDocId === targetDocId}
+                    disabled={compareAction.busy || !baseDocId || !targetDocId || baseDocId === targetDocId}
                   >
                     {compareAction.loading ? 'Comparing...' : 'Compare'}
                   </Button>
                 </div>
-                <Feedback error={compareAction.error} />
+                <Feedback action="{compareAction}"/>
                 {compareResult && (
                   <pre className="excerpt">{JSON.stringify(compareResult, null, 2)}</pre>
                 )}
