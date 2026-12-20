@@ -7,6 +7,11 @@ import { aiService } from './aiService.js';
 import { upload, runUpload, document, metadata, extract, limitUploads } from './documents.js';
 import { active, days, defaultRates, lineAmount, priorities, totals } from '../shared/domain.js';
 import { buildNotifications, buildTenderSummary, computeAnalytics, loadWorkspaceBundle } from './analytics.js';
+import { deterministicAnalyze, ANALYSIS_VERSION } from './intelligence/deterministic.js';
+import { getProviderConfig, runOptionalModelAnalysis } from './intelligence/provider.js';
+import { answerDocumentQuestion } from './intelligence/qa.js';
+import { compareDocuments } from './intelligence/compare.js';
+import { detectPromptInjection } from './intelligence/security.js';
 
 const find = (rows, id) => rows.find(row => row.id === id) ?? fail(404, 'Record not found.');
 const add = (db, name, body, parent, user) => db.put(name, create(body, parent, user));
@@ -635,7 +640,18 @@ export function workspace(repo, options = {}) {
       const extractedText = await extractFn(doc, { signal: ac.signal });
       data = {
         status: 'Analyzed',
-        analysis: aiService.analyzeTenderDocument(extractedText),
+        analysis: await (async () => {
+          const base = deterministicAnalyze({ text: extractedText, name: doc.name });
+          const injection = detectPromptInjection(extractedText);
+          const provider = getProviderConfig();
+          const model = provider.enabled ? await runOptionalModelAnalysis(extractedText) : null;
+          return {
+            ...base,
+            analysisVersion: ANALYSIS_VERSION,
+            promptInjection: injection,
+            modelAnalysis: model
+          };
+        })(),
         error: null
       };
     } catch (error) {
@@ -702,6 +718,31 @@ export function workspace(repo, options = {}) {
 
     res.json({ success: true, data: metadata(saved) });
   });
+
+  router.get('/tenders/:id/intelligence/status', handler(false, async (db, req, user) => {
+    await owned(db, 'tenders', req.params.id, user);
+    return { analysisVersion: ANALYSIS_VERSION, provider: getProviderConfig() };
+  }));
+
+  router.post('/tenders/:id/documents/ask', handler(false, async (db, req, user) => {
+    const row = await owned(db, 'tenders', req.params.id, user);
+    const question = z.string().trim().min(2).max(500).parse(req.body?.question ?? '');
+    const docs = await list(db, 'tender_documents', row.id, { exclude: ['content'] });
+    const analyzed = docs.filter(d => d.status === 'Analyzed' && d.analysis);
+    return answerDocumentQuestion(question, analyzed);
+  }));
+
+  router.post('/tenders/:id/documents/compare', handler(false, async (db, req, user) => {
+    const row = await owned(db, 'tenders', req.params.id, user);
+    const body = z.object({
+      baseDocId: z.string().min(1),
+      targetDocId: z.string().min(1)
+    }).parse(req.body ?? {});
+    const docs = await list(db, 'tender_documents', row.id, { exclude: ['content'] });
+    const baseDoc = find(docs, body.baseDocId);
+    const targetDoc = find(docs, body.targetDocId);
+    return compareDocuments(baseDoc, targetDoc);
+  }));
 
   return router;
 }
