@@ -6,7 +6,7 @@ import multer from 'multer';
 import { fail } from './validation.js';
 
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
-const MAX_EXTRACTED_TEXT = 100000;
+const MAX_EXTRACTED_TEXT = 500000;
 const MAX_ACTIVE_PARSERS = 2;
 const PARSER_TIMEOUT_MS = 60000;
 const MAX_ACTIVE_UPLOADS = 2;
