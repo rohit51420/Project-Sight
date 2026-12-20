@@ -689,7 +689,7 @@ export function workspace(repo, options = {}) {
         }
         return;
       }
-
+      console.error('Document parse error:', error);
       data = {
         status: 'Failed',
         analysis: null,

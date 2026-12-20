@@ -63,6 +63,7 @@ export async function makeApp(options = {}) {
   };
 
   const app = express();
+  app.set('trust proxy', 1);
   const auth = authentication(repo, {
     secret: secret || randomBytes(48).toString('hex'),
     secure: production,

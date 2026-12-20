@@ -144,7 +144,7 @@ test('SEC-DOC-006 parser concurrency is bounded and capacity recovers',async()=>
 test('SEC-DOC-007 extracted text limit is enforced',async()=>{
  const doc=document({
   originalname:'large.txt',
-  buffer:Buffer.alloc(100001,65)
+  buffer:Buffer.alloc(500001,65)
  });
 
  await assert.rejects(

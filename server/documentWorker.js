@@ -9,7 +9,7 @@ const require=createRequire(import.meta.url);
 const parsePDF=require('pdf-parse/lib/pdf-parse.js');
 
 const MAX_FILE_BYTES=8*1024*1024;
-const MAX_TEXT_LENGTH=100000;
+const MAX_TEXT_LENGTH=500000;
 const MAX_BASE64_LENGTH=4*Math.ceil(MAX_FILE_BYTES/3);
 
 async function extract(doc){
@@ -80,9 +80,10 @@ process.once('message',async message=>{
    ok:true,
    text
   });
- }catch{
-  process.send?.({
-   ok:false
-  });
- }
+} catch (err) {
+ process.send?.({
+  ok: false,
+  error: err?.message || String(err)
+ });
+}
 });
