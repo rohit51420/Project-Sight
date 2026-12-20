@@ -264,8 +264,14 @@ export async function extract(doc, options = {}) {
       ) {
         finish(null, message.text);
       } else {
-        finish(parserError('Document parsing failed or exceeded safe limits.', 422));
-      }
+     console.error('Worker message failed:', {
+       ok: message?.ok,
+       error: message?.error,
+       textLength: message?.text?.length,
+       max: MAX_EXTRACTED_TEXT
+     });
+     finish(parserError('Document parsing failed or exceeded safe limits.', 422));
+   }
     });
 
     worker.on('error', () => {
