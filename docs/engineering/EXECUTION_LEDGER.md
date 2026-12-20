@@ -111,3 +111,11 @@ If interrupted:
 1. Check `git status` and `git log -n 5 --oneline` in `C:\Users\ROHIT 5002\Desktop\Project Sight`.
 2. Verify disposable MySQL container `projectsight-dev-mysql` is running on `127.0.0.1:3307` (`docker ps -a`).
 3. Read this ledger (`docs/engineering/EXECUTION_LEDGER.md`) and continue from the first unchecked task under the active milestone.
+
+## Final Production Hardening Update — 2026-12-20
+
+- **PS-03**: Committed (`e621db3`). Migrations, tenant-scoped locks, minor-unit financial precision, analytics, pagination, and OpenAPI spec complete.
+- **PS-04**: Committed (`7688f66`). Responsive design (360px–1440px, 0 overflow), WCAG 2.2 AA (`axe-core`, 11/11 pages 0 violations), 9/9 E2E browser workflows passed.
+- **PS-05**: Committed (`871deaa`, UI `be3cf7d`). Intelligence modules (`deterministic`, `security`, `provider`, `qa`, `compare`), API routes, unit tests (5/5 passed), and `Documents.jsx` Q&A/Compare UI complete.
+- **PS-06**: Committed (`206f39c`). Multi-stage `Dockerfile` (`docker build` passed), `docker-compose.yml` (`config` passed), `.dockerignore`, GitHub Actions CI workflow, and MySQL backup/restore scripts (`scripts/backup-mysql.ps1`, `scripts/restore-mysql.ps1`).
+- **PS-07**: Automated test suite 58/58 passed (49 JSON + 9 MySQL with `PS02_ALLOW_SCHEMA_RESET=1`), `vite build` passed.
