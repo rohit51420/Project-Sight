@@ -1,0 +1,410 @@
+openapi: 3.1.0
+info:
+  title: ProjectSight API
+  version: 0.3.0
+  description: >
+    Tender, procurement, commercial estimation, document analysis, and awarded project delivery API.
+    All mutating routes require trusted Origin/Sec-Fetch-Site validation and a matching double-submit
+    CSRF token (`projectsight_csrf` cookie + `X-CSRF-Token` header). Protected routes require the
+    HTTP-only `projectsight_session` JWT cookie bound to an active server-side session.
+servers:
+  - url: /api
+    description: Express API mounted under /api
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: projectsight_session
+    csrfHeader:
+      type: apiKey
+      in: header
+      name: X-CSRF-Token
+  schemas:
+    EnvelopeError:
+      type: object
+      required: [success, message, errors]
+      properties:
+        success:
+          type: boolean
+          const: false
+        message:
+          type: string
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              field: { type: string }
+              message: { type: string }
+    PaginationMeta:
+      type: object
+      properties:
+        page: { type: integer, minimum: 1 }
+        limit: { type: integer, minimum: 1, maximum: 100 }
+        total: { type: integer, minimum: 0 }
+        totalPages: { type: integer, minimum: 1 }
+paths:
+  /health:
+    get:
+      summary: Liveness and primary database connectivity check
+      responses:
+        '200': { description: Service healthy }
+        '503': { description: Service unavailable }
+  /ready:
+    get:
+      summary: Readiness check verifying database connectivity and migration state
+      responses:
+        '200': { description: Dependencies ready }
+        '503': { description: Dependencies not ready }
+  /metrics:
+    get:
+      summary: Authenticated operational runtime metrics
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Runtime request and worker metrics }
+        '401': { description: Unauthenticated }
+  /auth/csrf:
+    get:
+      summary: Issue or return double-submit CSRF cookie and token
+      responses:
+        '200': { description: CSRF token issued }
+  /auth/register:
+    post:
+      summary: Register a new contractor account
+      security: [{ csrfHeader: [] }]
+      responses:
+        '201': { description: Account registered and session established }
+        '400': { description: Validation error }
+        '409': { description: Email already registered }
+        '429': { description: Rate limit exceeded }
+  /auth/login:
+    post:
+      summary: Sign in with email and password (IP and account rate limited)
+      security: [{ csrfHeader: [] }]
+      responses:
+        '200': { description: Authenticated }
+        '401': { description: Invalid credentials }
+        '429': { description: Rate limit exceeded }
+  /auth/demo:
+    post:
+      summary: Provision an isolated synthetic demo workspace (disabled in production)
+      security: [{ csrfHeader: [] }]
+      responses:
+        '200': { description: Demo workspace created }
+        '404': { description: Demo access disabled }
+        '429': { description: Demo limit or rate limit exceeded }
+  /auth/logout:
+    post:
+      summary: Revoke current server-side session and clear session cookie
+      security: [{ csrfHeader: [] }]
+      responses:
+        '200': { description: Signed out }
+        '503': { description: Session revocation failed }
+  /auth/me:
+    get:
+      summary: Get authenticated user profile
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: User profile }
+        '401': { description: Unauthenticated or expired session }
+    put:
+      summary: Update profile name, organization, and alert preference
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        '200': { description: Profile updated }
+  /auth/change-password:
+    post:
+      summary: Verify current password, update password, and revoke prior sessions
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        '200': { description: Password updated }
+        '401': { description: Incorrect current password }
+  /auth/forgot:
+    post:
+      summary: Request password reset token (dispatched via webhook in production)
+      security: [{ csrfHeader: [] }]
+      responses:
+        '200': { description: Generic confirmation response }
+        '503': { description: Mail delivery not configured }
+  /auth/reset:
+    post:
+      summary: Consume single-use password reset token and invalidate all sessions
+      security: [{ csrfHeader: [] }]
+      responses:
+        '200': { description: Password reset complete }
+        '400': { description: Invalid or expired reset token }
+  /workspace:
+    get:
+      summary: Aggregated authorized workspace overview (tenders summary, projects, notifications, activity)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Workspace bundle }
+  /analytics:
+    get:
+      summary: Database-derived pipeline, compliance, risk, quotation, and project analytics
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: from
+          in: query
+          schema: { type: string, format: date }
+        - name: to
+          in: query
+          schema: { type: string, format: date }
+      responses:
+        '200': { description: Analytics payload with metric definitions }
+        '400': { description: Invalid date range }
+  /search:
+    get:
+      summary: Search authorized tenders, documents, projects, compliance, and BOQ items
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 120 }
+        - name: type
+          in: query
+          schema: { type: string, enum: [all, tenders, documents, projects, compliance, boq] }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50 }
+      responses:
+        '200': { description: Scoped search results }
+  /activity:
+    get:
+      summary: Paginated workspace activity feed
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: tenderId
+          in: query
+          schema: { type: string, format: uuid }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100 }
+      responses:
+        '200': { description: Paginated activity entries }
+  /tenders:
+    get:
+      summary: Paginated, filtered, and sorted tender list
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { type: string }
+        - name: excludeArchived
+          in: query
+          schema: { type: string, enum: ['true', 'false'] }
+        - name: location
+          in: query
+          schema: { type: string }
+        - name: window
+          in: query
+          schema: { type: string, enum: [week, expired] }
+        - name: value
+          in: query
+          schema: { type: string, enum: [under, over] }
+        - name: risk
+          in: query
+          schema: { type: string, enum: [Low, Medium, High, Critical, attention] }
+        - name: quotes
+          in: query
+          schema: { type: string, enum: [pending] }
+        - name: compliance
+          in: query
+          schema: { type: string, enum: [open] }
+        - name: sort
+          in: query
+          schema: { type: string, enum: [deadline, value, created, updated, title] }
+        - name: order
+          in: query
+          schema: { type: string, enum: [asc, desc] }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 1 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100 }
+      responses:
+        '200': { description: Paginated tenders with meta }
+    post:
+      summary: Create a tender
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        '201': { description: Tender created }
+        '409': { description: Duplicate reference }
+  /tenders/{id}:
+    get:
+      summary: Get full tender detail (metadata-only documents, BOQ, compliance, risk, decision, quote, project, activity)
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200': { description: Tender details }
+        '404': { description: Not found or not owned }
+    put:
+      summary: Update tender
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        '200': { description: Updated }
+    delete:
+      summary: Archive tender (preserves linked records)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        '200': { description: Archived }
+  /tenders/{id}/restore:
+    post:
+      summary: Restore an archived tender to Draft
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        '200': { description: Restored }
+        '409': { description: Not archived }
+  /tenders/{id}/boq:
+    get:
+      summary: List BOQ items for tender
+      security: [{ sessionCookie: [] }]
+    post:
+      summary: Add BOQ item
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+  /tenders/{id}/boq/{item}:
+    put:
+      summary: Update BOQ item
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+    delete:
+      summary: Remove BOQ item
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+  /tenders/{id}/boq/export:
+    get:
+      summary: Export BOQ and estimate totals as CSV or JSON
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [json, csv] }
+      responses:
+        '200': { description: Exported BOQ }
+  /tenders/{id}/rates:
+    put:
+      summary: Save estimate allowance rates (overhead, contingency, profit, tax)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+  /tenders/{id}/compliance:
+    get:
+      summary: List compliance requirements
+      security: [{ sessionCookie: [] }]
+    post:
+      summary: Add compliance requirement
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+  /tenders/{id}/compliance/{item}:
+    put:
+      summary: Update compliance requirement
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+    delete:
+      summary: Remove compliance requirement
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+  /tenders/{id}/risks:
+    post:
+      summary: Save deterministic risk assessment snapshot
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+  /tenders/{id}/decision:
+    put:
+      summary: Update bid/no-bid review inputs
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+  /tenders/{id}/quotation:
+    put:
+      summary: Save quotation details, items, and commercial rates
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+  /tenders/{id}/quotation/export:
+    get:
+      summary: Export saved quotation as CSV or JSON
+      security: [{ sessionCookie: [] }]
+      parameters:
+        - name: format
+          in: query
+          schema: { type: string, enum: [json, csv] }
+      responses:
+        '200': { description: Exported quotation }
+        '404': { description: No quotation saved }
+  /tenders/{id}/documents:
+    post:
+      summary: Upload a tender document (PDF, DOC, DOCX, UTF-8 TXT up to 8 MB, max 20 per tender)
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        '201': { description: Document metadata }
+        '413': { description: File too large }
+        '415': { description: Invalid file type or signature }
+        '503': { description: Upload concurrency limit reached }
+  /tenders/{id}/documents/{doc}:
+    get:
+      summary: Get document metadata without binary content
+      security: [{ sessionCookie: [] }]
+    delete:
+      summary: Delete a tender document
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+  /tenders/{id}/documents/{doc}/file:
+    get:
+      summary: Download original document binary attachment
+      security: [{ sessionCookie: [] }]
+  /tenders/{id}/documents/{doc}/analyze:
+    post:
+      summary: Extract text in bounded worker and persist structured tender analysis
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+      responses:
+        '200': { description: Document metadata with analysis }
+        '409': { description: Analysis already in progress or superseded }
+        '422': { description: Malformed file or insufficient searchable text }
+        '503': { description: Parser capacity or startup failure (prior analysis preserved) }
+        '504': { description: Parser timeout (prior analysis preserved) }
+  /tenders/{id}/project:
+    post:
+      summary: Convert a Won tender into an awarded project
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+  /projects:
+    get:
+      summary: Paginated, filtered project list
+      security: [{ sessionCookie: [] }]
+  /projects/{id}:
+    get:
+      summary: Get project details with tasks and milestones
+      security: [{ sessionCookie: [] }]
+    put:
+      summary: Update project details
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+  /projects/{id}/tasks:
+    get:
+      summary: List project tasks
+      security: [{ sessionCookie: [] }]
+    post:
+      summary: Add project task
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+  /projects/{id}/tasks/{item}:
+    put:
+      summary: Update project task
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+    delete:
+      summary: Remove project task
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+  /projects/{id}/milestones:
+    get:
+      summary: List project milestones
+      security: [{ sessionCookie: [] }]
+    post:
+      summary: Add project milestone
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+  /projects/{id}/milestones/{item}:
+    put:
+      summary: Update project milestone
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+    delete:
+      summary: Remove project milestone
+      security: [{ sessionCookie: [], csrfHeader: [] }]
+  /notifications:
+    get:
+      summary: Paginated workspace notifications
+      security: [{ sessionCookie: [] }]
+    put:
+      summary: Mark single or all notifications read/unread
+      security: [{ sessionCookie: [], csrfHeader: [] }]

@@ -7,6 +7,7 @@
   "api": "node server/index.js",
   "build": "vite build",
   "start": "node server/index.js",
+  "migrate": "node server/migrate.js",
   "test": "node --test --test-concurrency=1 test/*.test.js"
  },
  "dependencies": {

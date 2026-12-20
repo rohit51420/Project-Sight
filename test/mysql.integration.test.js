@@ -6,6 +6,7 @@ import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import mysql from 'mysql2/promise';
 import {create,repository} from '../server/repository.js';
+import {runMigrations,migrationStatus} from '../server/migrations.js';
 import {safeTestDatabaseUrl} from './mysqlSafety.js';
 
 const databaseUrl=safeTestDatabaseUrl(
@@ -55,6 +56,7 @@ assert.equal(
 );
 
 await pool.execute('DROP TABLE IF EXISTS sessions');
+await pool.execute('DROP TABLE IF EXISTS schema_migrations');
   await pool.execute(
    'INSERT INTO users (id,name,email,organization,alerts,demo,hash,version,created_at,updated_at,created_by,updated_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
    [userId,'Upgrade User',email,'Synthetic',1,0,'hash',0,now,now,null,null]
@@ -249,5 +251,144 @@ test('JSON and MySQL adapters produce equivalent financial, date and JSON round 
   await json?.close();
   await sql?.close();
   await rm(folder,{recursive:true,force:true});
+ }
+});
+
+
+test('PS03-MIG-001 migration tracking, idempotency, and checksum mismatch detection',mysqlTest,async()=>{
+ const pool=mysql.createPool({uri:databaseUrl,dateStrings:true,decimalNumbers:true,timezone:'Z'});
+ try{
+  const first=await runMigrations(pool);
+  assert.equal(first.total,2);
+  assert.equal(first.currentVersion,'002');
+
+  const second=await runMigrations(pool);
+  assert.equal(second.applied.length,0);
+  const status=await migrationStatus(pool);
+  assert.equal(status.appliedCount,2);
+  assert.equal(status.pending.length,0);
+  assert.equal(status.mismatches.length,0);
+
+  const [[orig]]=await pool.execute("SELECT checksum FROM schema_migrations WHERE version='002'");
+  await pool.execute("UPDATE schema_migrations SET checksum=? WHERE version='002'",['0'.repeat(64)]);
+  try{
+   await assert.rejects(()=>runMigrations(pool),/checksum mismatch/i);
+  }finally{
+   await pool.execute("UPDATE schema_migrations SET checksum=? WHERE version='002'",[orig.checksum]);
+  }
+ }finally{
+  await pool.end();
+ }
+});
+
+test('PS03-MIG-002 PS-02 database upgrade preserves records and applies indexes and constraints',mysqlTest,async()=>{
+ const pool=mysql.createPool({uri:databaseUrl,dateStrings:true,decimalNumbers:true,timezone:'Z'});
+ let repo;
+ try{
+  assert.equal(process.env.PS02_ALLOW_SCHEMA_RESET,'1','Disposable schema reset requires explicit authorization.');
+  const [[identity]]=await pool.query('SELECT DATABASE() AS database_name, VERSION() AS version');
+  assert.equal(identity.database_name,'projectsight_ps02_test');
+  assert.match(identity.version,/^8\.0\./);
+
+  const now=new Date().toISOString().slice(0,23).replace('T',' ');
+  const userId=randomUUID(),tenderId=randomUUID(),docId=randomUUID(),boqId=randomUUID(),projId=randomUUID(),sessId=randomUUID();
+  await pool.execute('DROP TABLE IF EXISTS schema_migrations');
+  await pool.execute('INSERT INTO users (id,name,email,organization,alerts,demo,hash,version,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+   [userId,'PS02 Upgrade',`ps02-${randomUUID()}@example.test`,'PS02 Org',1,0,'hash',0,now,now]);
+  await pool.execute('INSERT INTO tenders (id,user_id,reference,title,authority,department,location,value,deadline,opening_date,type,status,assignee,scope,notes,demo,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+   [tenderId,userId,`UPG-${randomUUID().slice(0,8)}`,'PS02 Tender','Authority','Dept','Delhi',500000.50,'2027-07-01','2027-07-03','Government','Won','PM','Long scope text for upgrade check.','',0,now,now]);
+  await pool.execute('INSERT INTO tender_documents (id,tender_id,name,type,extension,size,status,content,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+   [docId,tenderId,'legacy.txt','text/plain','.txt',21,'Uploaded',Buffer.from('Legacy tender content').toString('base64'),now,now]);
+  await pool.execute('INSERT INTO boq_items (id,tender_id,name,category,description,unit,quantity,rate,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)',
+   [boqId,tenderId,'Cement','Civil','OPC 53','bag',10,350,now,now]);
+  await pool.execute('INSERT INTO projects (id,tender_id,name,client,start,end,budget,estimated,actual,manager,status,progress,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+   [projId,tenderId,'PS02 Project','Authority','2027-08-01','2027-12-31',500000.50,450000,100000,'PM','In Progress',25,now,now]);
+  await pool.execute('INSERT INTO sessions (id,user_id,expires,revoked_at,created_at,updated_at) VALUES (?,?,?,?,?,?)',
+   [sessId,userId,Date.now()+3600000,null,now,now]);
+
+  repo=await repository(databaseUrl);
+
+  const [migRows]=await pool.query('SELECT version FROM schema_migrations ORDER BY version ASC');
+  assert.deepEqual(migRows.map(r=>r.version),['001','002']);
+
+  const [cols]=await pool.query("SELECT column_name FROM information_schema.columns WHERE table_schema=DATABASE() AND table_name='tender_documents' AND column_name='content_sha256'");
+  assert.equal(cols.length,1);
+  const [idxRows]=await pool.query("SELECT index_name FROM information_schema.statistics WHERE table_schema=DATABASE() AND table_name='tenders' AND index_name='idx_tenders_user_value'");
+  assert.ok(idxRows.length>=1);
+  const [chkRows]=await pool.query("SELECT constraint_name FROM information_schema.table_constraints WHERE table_schema=DATABASE() AND table_name='tenders' AND constraint_name='chk_tenders_value'");
+  assert.equal(chkRows.length,1);
+
+  const check=await repo.read(async db=>({
+   user:await db.get('users',userId),
+   tender:await db.owned('tenders',tenderId,userId),
+   docMeta:await db.get('tender_documents',docId,{exclude:['content']}),
+   boq:await db.owned('boq_items',boqId,userId),
+   project:await db.owned('projects',projId,userId),
+   session:await db.get('sessions',sessId)
+  }));
+  assert.equal(check.user.id,userId);
+  assert.equal(check.tender.value,500000.5);
+  assert.equal('content' in check.docMeta,false);
+  assert.equal(check.docMeta.name,'legacy.txt');
+  assert.equal(check.boq.rate,350);
+  assert.equal(check.project.budget,500000.5);
+  assert.equal(check.session.id,sessId);
+
+  await assert.rejects(
+   pool.execute('INSERT INTO tenders (id,user_id,reference,title,authority,department,location,value,deadline,type,status,assignee,scope,notes,demo,created_at,updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+    [randomUUID(),userId,`NEG-${randomUUID().slice(0,8)}`,'Bad','Auth','Dept','Delhi',-10,'2027-07-01','Government','Draft','PM','Scope','',0,now,now]),
+   err=>err.code==='ER_CHECK_CONSTRAINT_VIOLATED'
+  );
+ }finally{
+  await repo?.close();
+  await pool.end();
+ }
+});
+
+test('PS03-PERF-001 EXPLAIN index usage and concurrent cross-tenant writes',mysqlTest,async()=>{
+ const pool=mysql.createPool({uri:databaseUrl,dateStrings:true,decimalNumbers:true,timezone:'Z'});
+ let repo;
+ try{
+  repo=await repository(databaseUrl);
+
+  const [emailExplain]=await pool.query("EXPLAIN SELECT id FROM users WHERE email='missing@example.test' LIMIT 1");
+  assert.ok(['const','ref','eq_ref'].includes(emailExplain[0].type)||emailExplain[0].Extra?.includes('no matching row'));
+
+  const [tenderExplain]=await pool.query("EXPLAIN SELECT id FROM tenders WHERE user_id='00000000-0000-0000-0000-000000000000' ORDER BY value DESC LIMIT 10");
+  assert.ok(['ref','range','index'].includes(tenderExplain[0].type)||tenderExplain[0].key==='idx_tenders_user_value');
+
+  const u1Id=randomUUID(),u2Id=randomUUID();
+  await repo.write(async db=>{
+   await db.put('users',create({name:'Tenant 1',email:`t1-${randomUUID()}@example.test`,organization:'',alerts:true,demo:false,hash:'h',version:0},undefined,u1Id));
+   await db.put('users',create({name:'Tenant 2',email:`t2-${randomUUID()}@example.test`,organization:'',alerts:true,demo:false,hash:'h',version:0},undefined,u2Id));
+  });
+  const [t1,t2]=await repo.read(async db=>[
+   (await db.list('users')).find(u=>u.createdBy===u1Id),
+   (await db.list('users')).find(u=>u.createdBy===u2Id)
+  ]);
+
+  await Promise.all([
+   ...Array.from({length:6},(_,i)=>repo.write(async db=>{
+    await db.put('tenders',create({
+     reference:`CT1-${i}-${randomUUID().slice(0,6)}`,title:`T1 ${i}`,authority:'A',department:'',location:'Delhi',
+     value:1000+i,deadline:'2027-08-01',openingDate:'',type:'Government',status:'Draft',assignee:'',scope:'Scope',notes:'',demo:false
+    },t1.id,t1.id));
+   },{lockUserId:t1.id})),
+   ...Array.from({length:6},(_,i)=>repo.write(async db=>{
+    await db.put('tenders',create({
+     reference:`CT2-${i}-${randomUUID().slice(0,6)}`,title:`T2 ${i}`,authority:'B',department:'',location:'Mumbai',
+     value:2000+i,deadline:'2027-08-01',openingDate:'',type:'Private',status:'Draft',assignee:'',scope:'Scope',notes:'',demo:false
+    },t2.id,t2.id));
+   },{lockUserId:t2.id}))
+  ]);
+
+  const counts=await repo.read(async db=>[
+   await db.count('tenders',{parentId:t1.id}),
+   await db.count('tenders',{parentId:t2.id})
+  ]);
+  assert.deepEqual(counts,[6,6]);
+ }finally{
+  await repo?.close();
+  await pool.end();
  }
 });
