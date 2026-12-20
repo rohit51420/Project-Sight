@@ -1,0 +1,45 @@
+name: ProjectSight CI
+
+on:
+  push:
+    branches:
+      - main
+      - engineering/production-hardening
+  pull_request:
+    branches:
+      - main
+      - engineering/production-hardening
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run JavaScript syntax check
+        run: |
+          for f in server/*.js server/intelligence/*.js shared/*.js; do
+            node --check "$f"
+          done
+
+      - name: Run automated tests
+        run: node --test --test-concurrency=1 test/*.test.js
+
+      - name: Build production frontend
+        run: npm run build
+
+      - name: Audit dependencies
+        run: npm audit --audit-level=high
