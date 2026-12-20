@@ -15,6 +15,13 @@ export default function Documents({ data, url, reload }) {
   const [removing, setRemoving] = useState(null);
   const uploadAction = useAction();
   const analyzeAction = useAction();
+  const qaAction = useAction();
+  const compareAction = useAction();
+  const [question, setQuestion] = useState('');
+  const [qaResult, setQaResult] = useState(null);
+  const [baseDocId, setBaseDocId] = useState('');
+  const [targetDocId, setTargetDocId] = useState('');
+  const [compareResult, setCompareResult] = useState(null);
 
   const doc = data.documents.find(row => row.id === selected) ?? data.documents[0];
   const fileInvalid =
@@ -210,6 +217,114 @@ export default function Documents({ data, url, reload }) {
                 title="Analysis is ready to run"
                 detail="Extract tender summary fields, requirements, and contractual clauses from searchable text."
               />
+            )}
+          </div>
+        </Panel>
+      )}
+
+      {data.documents.some(d => d.status === 'Analyzed') && (
+        <Panel
+          title="Document intelligence"
+          detail="Ask grounded questions across analyzed documents or compare two document revisions."
+        >
+          <div className="panel-body stack">
+            <form
+              className="stack"
+              onSubmit={async e => {
+                e.preventDefault();
+                const trimmed = question.trim();
+                if (trimmed.length < 2) return;
+                const res = await qaAction.run(() =>
+                  request('post', url + '/documents/ask', { question: trimmed })
+                );
+                if (res?.data) setQaResult(res.data);
+              }}
+            >
+              <label>
+                Ask a question about analyzed documents
+                <input
+                  type="text"
+                  value={question}
+                  onChange={e => setQuestion(e.target.value)}
+                  placeholder="e.g., What is the EMD or submission deadline?"
+                  minLength={2}
+                  maxLength={500}
+                />
+              </label>
+              <div>
+                <Button type="submit" disabled={qaAction.loading || question.trim().length < 2}>
+                  {qaAction.loading ? 'Searching...' : 'Ask'}
+                </Button>
+              </div>
+              <Feedback error={qaAction.error} />
+              {qaResult && (
+                <div className="callout">
+                  <strong>{qaResult.answer || 'No direct answer found in analyzed documents.'}</strong>
+                  {Array.isArray(qaResult.citations) && qaResult.citations.length > 0 && (
+                    <ul>
+                      {qaResult.citations.map((c, idx) => (
+                        <li key={idx}>
+                          <small>
+                            {c.documentName || c.name || 'Document'}: {c.excerpt || c.quote || JSON.stringify(c)}
+                          </small>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              )}
+            </form>
+
+            {data.documents.length >= 2 && (
+              <form
+                className="stack"
+                onSubmit={async e => {
+                  e.preventDefault();
+                  if (!baseDocId || !targetDocId || baseDocId === targetDocId) return;
+                  const res = await compareAction.run(() =>
+                    request('post', url + '/documents/compare', { baseDocId, targetDocId })
+                  );
+                  if (res?.data) setCompareResult(res.data);
+                }}
+              >
+                <h3>Compare revisions</h3>
+                <div className="summary-grid">
+                  <label>
+                    Base document
+                    <select value={baseDocId} onChange={e => setBaseDocId(e.target.value)}>
+                      <option value="">Select base document</option>
+                      {data.documents.map(d => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    Target document
+                    <select value={targetDocId} onChange={e => setTargetDocId(e.target.value)}>
+                      <option value="">Select target document</option>
+                      {data.documents.map(d => (
+                        <option key={d.id} value={d.id}>
+                          {d.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+                <div>
+                  <Button
+                    type="submit"
+                    disabled={compareAction.loading || !baseDocId || !targetDocId || baseDocId === targetDocId}
+                  >
+                    {compareAction.loading ? 'Comparing...' : 'Compare'}
+                  </Button>
+                </div>
+                <Feedback error={compareAction.error} />
+                {compareResult && (
+                  <pre className="excerpt">{JSON.stringify(compareResult, null, 2)}</pre>
+                )}
+              </form>
             )}
           </div>
         </Panel>
