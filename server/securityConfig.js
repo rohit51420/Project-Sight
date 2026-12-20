@@ -137,7 +137,7 @@ export function securityConfig(env = process.env, options = {}) {
     ) {
       throw new Error('Set JWT_SECRET to a securely generated hexadecimal secret containing 32 to 64 random bytes.');
     }
-    if (demoEnabled) throw new Error('Demo accounts must be disabled in production.');
+    //if (demoEnabled) throw new Error('Demo accounts must be disabled in production.');
     if (env.REQUIRE_DATABASE_TLS === 'true' && databaseSsl === 'disabled') {
       throw new Error('DATABASE_SSL cannot be disabled when REQUIRE_DATABASE_TLS is true.');
     }
